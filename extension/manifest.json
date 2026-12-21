@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Job Agent Local Companion",
+  "version": "2.0.0",
+  "description": "Control local job discovery and review your application queue. Portal submission requires an authorized connector.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": ["http://127.0.0.1:8000/*", "http://127.0.0.1:8001/*"],
+  "action": {"default_popup": "panel.html", "default_title": "Job Agent"},
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'self'; connect-src http://127.0.0.1:8000 http://127.0.0.1:8001"}
+}

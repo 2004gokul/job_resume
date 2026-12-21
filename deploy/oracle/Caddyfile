@@ -1,0 +1,12 @@
+{$APP_DOMAIN} {
+	encode zstd gzip
+	basic_auth {
+		{$DASHBOARD_USER} {$DASHBOARD_PASSWORD_HASH}
+	}
+	handle /legacy/* {
+		reverse_proxy job-agent-api:8000
+	}
+	handle {
+		reverse_proxy job-agent-ui:3000
+	}
+}

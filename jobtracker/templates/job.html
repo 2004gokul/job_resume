@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+{% block content %}
+<a class="back" href="/#jobs">&larr; All applications</a>
+<section class="job-hero">
+  <div><div class="eyebrow">APPLICATION WORKSPACE / {{ job.status|upper }}</div><h1>{{ job.role }}</h1>
+    <p>{{ job.company }}{% if job.location %} &middot; {{ job.location }}{% endif %}</p>
+    {% if job.url %}<a target="_blank" rel="noreferrer" href="{{ job.url }}">Open job posting &nearr;</a>{% endif %}
+  </div>
+  <div class="score-cards"><div><span>Candidate fit</span><b>{{ job.profile_score if job.profile_score is not none else '&mdash;' }}{% if job.profile_score is not none %}%{% endif %}</b></div>
+    <div><span>Baseline match</span><b>{{ job.initial_score if job.initial_score is not none else '&mdash;' }}{% if job.initial_score is not none %}%{% endif %}</b></div>
+    <div><span>Best resume match</span><b id="bestScore">{{ job.resume_score if job.resume_score is not none else '&mdash;' }}{% if job.resume_score is not none %}%{% endif %}</b></div>{% if job.submitted_resume_score is not none %}<div><span>Submitted resume</span><b>{{ job.submitted_resume_score }}%</b></div>{% endif %}</div>
+</section>
+<div class="notice">{{ result.estimate_notice }} Scores compare exact phrases and reviewed requirements; they are not official ATS scores.</div>
+<section class="two-col detail-grid">
+  <form class="card" method="post" action="{{ url_for('update_requirements', jid=job.id) }}">
+    <div class="card-title"><div><div class="eyebrow">01 / REQUIREMENTS</div><h2>Review the job criteria</h2><p class="why-note"><strong>Why it matters:</strong> Freezing reviewed requirements keeps every score and optimization pass tied to the same job criteria.</p></div>
+      <label class="check"><input type="checkbox" name="frozen" {{ 'checked' if requirements.frozen else '' }}> Freeze</label></div>
+    <p>Adjust extraction errors. Freeze before creating the final packet.</p>
+    <label>Mandatory<textarea name="mandatory" rows="6">{{ requirements.mandatory|join('\n') }}</textarea></label>
+    <label>Preferred<textarea name="preferred" rows="4">{{ requirements.preferred|join('\n') }}</textarea></label>
+    <label>Responsibilities<textarea name="responsibilities" rows="5">{{ requirements.responsibilities|join('\n') }}</textarea></label>
+    <label>Qualifications<textarea name="qualifications" rows="4">{{ requirements.qualifications|join('\n') }}</textarea></label>
+    <label>Keywords<textarea name="keywords" rows="5">{{ requirements.keywords|join('\n') }}</textarea></label>
+    <button class="button secondary">Save and recalculate</button>
+  </form>
+  <div>
+    <div class="card"><div class="eyebrow">02 / EVIDENCE CHECK</div><h2>Fit and resume coverage</h2><p class="why-note"><strong>Why it matters:</strong> Candidate fit shows evidence in your profile; resume match shows what this resume actually communicates.</p>
+      <p class="fine">Each phrase counts once. Profile fit and resume evidence are kept separate.</p>
+      {% for key, info in result.details.items() %}<div class="score-row"><div><strong>{{ key.replace('_',' ')|title }}</strong><small>{{ info.applicable }} requirements</small></div><span>{{ info.matched_profile|length }} fit &middot; {{ info.matched_resume|length }} resume</span></div>{% endfor %}
+      <h3>Unmet mandatory requirements</h3>{% if result.mandatory_gaps %}<ul>{% for x in result.mandatory_gaps %}<li>{{ x }}</li>{% endfor %}</ul>{% else %}<p>No mandatory gap was extracted. Confirm that the requirement list is complete.</p>{% endif %}
+    </div>
+    <div class="card packet"><div class="eyebrow">03 / APPLICATION PACKET</div><h2>Generate review files</h2><p class="why-note"><strong>Why it matters:</strong> The packet gives you a consistent, reviewable set of role-specific files before applying.</p>
+      <p>Uses verified profile facts only. The master resume stays intact. Review every file before using it.</p>
+      <form method="post" action="{{ url_for('generate_packet', jid=job.id) }}"><button class="button primary" {% if not requirements.frozen %}disabled{% endif %}>Generate packet <span>&rarr;</span></button></form>
+      {% if job.packet_path %}
+        <p class="success">Packet saved: <code>{{ job.packet_path }}</code></p>
+        <p>PDF/DOCX exports are created when their optional libraries are installed.</p>
+        <div class="download-row">{% if 'Resume.txt' in packet_files %}<a href="{{ url_for('download_resume', jid=job.id, filename='Resume.txt') }}">Resume TXT</a>{% endif %}{% if 'Resume.pdf' in packet_files %}<a href="{{ url_for('download_resume', jid=job.id, filename='Resume.pdf') }}">PDF</a>{% endif %}{% if 'Resume.docx' in packet_files %}<a href="{{ url_for('download_resume', jid=job.id, filename='Resume.docx') }}">DOCX</a>{% endif %}</div>
+        <a class="text-button" href="{{ url_for('download_resume', jid=job.id, filename='Codex_Optimization_Prompt.md') }}">Download manual Codex handoff</a>
+        <hr><h3>Automatic Codex optimization</h3><p class="why-note"><strong>Why:</strong> Codex can improve wording and ordering against the frozen job criteria while the app checks claims against verified facts.</p>
+        {% if codex_status.ready %}
+          <p>Runs up to three evidence-checked passes. Each claim must map to verified profile facts. Review and approve the exact output you plan to use.</p>
+          <button class="button primary" id="optimizeButton" onclick="startOptimization()">Automatically optimize <span>&nearr;</span></button>
+        {% else %}<p class="muted">{{ codex_status.message }}</p><button class="button primary" disabled>Automatically optimize</button>{% endif %}
+        <div id="optimizePanel" class="optimize-panel" hidden><div class="progress-track"><div id="optimizeProgress"></div></div><p id="optimizeState">Queued</p><p id="scoreComparison" hidden></p>
+          <button class="text-button danger" id="cancelOptimization" onclick="cancelOptimization()">Cancel run</button>
+          <a id="optimizedTxt" hidden href="{{ url_for('download_resume', jid=job.id, filename='latest.txt') }}">Optimized TXT</a>
+          <a id="optimizedPdf" hidden href="{{ url_for('download_resume', jid=job.id, filename='latest.pdf') }}">Optimized PDF</a>
+          <a id="optimizedDocx" hidden href="{{ url_for('download_resume', jid=job.id, filename='latest.docx') }}">Optimized DOCX</a>
+          <pre id="optimizeLogs"></pre>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+<section class="section"><div class="section-heading"><div><div class="eyebrow">RESUME VERSION HISTORY</div><h2>Saved versions and scores</h2><p>Each resume stays separate. The submitted record stores the exact selected version, file fingerprint, and match estimate.</p></div></div>
+  {% if resume_versions %}<div class="scan-list">{% for version in resume_versions %}<article class="scan-entry"><div class="scan-heading"><strong>Version {{ version.version_no + 1 }} · {{ version.match_score }}% estimated match</strong><span class="tag {{ 'verified' if version.approved else 'pending' }}">{{ 'APPROVED' if version.approved else 'REVIEW' }}</span></div><p>{{ version.source|replace('-', ' ') }} · {{ version.created_at }}</p><small>SHA-256: {{ version.content_sha256 }}</small><div class="button-row"><a class="button secondary" href="{{ url_for('download_resume', jid=job.id, filename=version.file_path.split('/')[-1]) }}">Download version</a>{% if not version.approved %}<button class="button secondary" type="button" onclick="approveVersion('{{ version.id }}')">Approve this version</button>{% endif %}{% if version.google_drive_url %}<a href="{{ version.google_drive_url }}" target="_blank" rel="noreferrer">Open Drive copy ↗</a>{% endif %}</div></article>{% endfor %}</div>{% else %}<div class="empty card">Generate a packet to start a version history.</div>{% endif %}
+</section>
+<section class="section"><div class="section-heading"><div><div class="eyebrow">SCREENING QUESTIONS</div><h2>Prepare answers from your saved details</h2><p>Paste one question per line. AI uses verified evidence and confirmed answers; new drafts need your review.</p></div></div><div class="card"><label>Application questions<textarea id="applicationQuestions" rows="4" placeholder="What is your notice period?&#10;Why are you interested in this role?"></textarea></label><button class="button primary" type="button" onclick="draftApplicationAnswers()">Draft answers</button><div id="applicationAnswerDrafts"></div></div></section>
+<section class="section"><div class="section-heading"><div><div class="eyebrow">04 / APPLICATION HISTORY</div><h2>Update confirmed progress</h2><p class="why-note"><strong>Why it matters:</strong> This separates a prepared resume from an application you actually submitted and preserves the submission date.</p><p>Choose an applied status only after you have actually submitted the application.</p></div></div>
+  <form method="post" action="{{ url_for('update_status', jid=job.id) }}" class="card form-grid">
+    <label>Status<select name="status">{% for s in statuses %}<option {{ 'selected' if s == job.status else '' }}>{{ s }}</option>{% endfor %}</select></label>
+    <label>Submitted resume version<select name="resume_version_id"><option value="">Use latest version</option>{% for version in resume_versions %}<option value="{{ version.id }}" {{ 'selected' if version.id == job.submitted_resume_version_id else '' }}>v{{ version.version_no + 1 }} · {{ version.match_score }}%</option>{% endfor %}</select></label>
+    <label>Confirmed applied date<input type="date" name="applied_at" value="{{ job.applied_at[:10] if job.applied_at else '' }}"></label>
+    <label>Follow-up date<input type="date" name="follow_up" value="{{ job.follow_up or '' }}"></label>
+    <label class="wide">Notes<textarea name="notes" rows="3">{{ job.notes }}</textarea></label><button class="button secondary wide">Save history</button>
+  </form>
+</section>
+<script>
+let activeRun = null;
+async function approveVersion(id){const r=await fetch('/api/jobs/{{ job.id }}/resume-versions/'+id+'/approve',{method:'POST'});if(!r.ok){alert('Could not approve this resume version.');return;}location.reload();}
+async function draftApplicationAnswers(){const questions=document.getElementById('applicationQuestions').value.split('\n').map(x=>x.trim()).filter(Boolean).map((question,i)=>({id:String(i+1),question}));const panel=document.getElementById('applicationAnswerDrafts');panel.textContent='Drafting…';try{const r=await fetch('/api/jobs/{{ job.id }}/answer-drafts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({questions})});const data=await r.json();if(!r.ok)throw new Error(data.error||'Could not draft answers');panel.replaceChildren();for(const item of data.answers||[]){const card=document.createElement('article');card.className='fact';const heading=document.createElement('strong');heading.textContent=item.question;const answer=document.createElement('textarea');answer.rows=3;answer.value=item.answer||'';const reason=document.createElement('small');reason.textContent=item.decision.replaceAll('_',' ')+(item.reason?' · '+item.reason:'');card.append(heading,answer,reason);if(item.answer&&item.decision!=='approved_saved_answer'){const save=document.createElement('button');save.className='button secondary';save.type='button';save.textContent='I reviewed this · save answer';save.onclick=async()=>{const saved=await fetch('/api/answers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:item.question,answer:answer.value,verified:true,source_fact_ids:item.source_fact_ids})});if(saved.ok){save.textContent='Saved for reuse';save.disabled=true;}};card.append(save);}panel.append(card);}}catch(e){panel.textContent=e.message||'Could not draft answers.';}}
+async function startOptimization(){const button=document.getElementById('optimizeButton');button.disabled=true;const response=await fetch('{{ url_for("queue_optimization", jid=job.id) }}',{method:'POST'});const data=await response.json();if(!response.ok){document.getElementById('optimizeState').textContent=data.error||'Could not start';document.getElementById('optimizePanel').hidden=false;button.disabled=false;return;}activeRun=data.run_id;document.getElementById('optimizePanel').hidden=false;pollOptimization();}
+async function pollOptimization(){if(!activeRun)return;const response=await fetch('/api/optimization/'+activeRun);const run=await response.json();document.getElementById('optimizeState').textContent=run.status+(run.error?': '+run.error:'');document.getElementById('optimizeProgress').style.width=run.progress+'%';document.getElementById('optimizeLogs').textContent=(run.logs||[]).map(x=>x.message).join('\n');document.getElementById('optimizeLogs').scrollTop=document.getElementById('optimizeLogs').scrollHeight;if(run.status==='completed'){for(const id of ['optimizedTxt','optimizedPdf','optimizedDocx'])document.getElementById(id).hidden=false;document.getElementById('bestScore').textContent=run.best_score+'%';document.getElementById('scoreComparison').textContent='Baseline: {{ job.initial_score if job.initial_score is not none else (job.resume_score or 0) }}%  |  Best validated: '+run.best_score+'%';document.getElementById('scoreComparison').hidden=false;document.getElementById('cancelOptimization').hidden=true;document.getElementById('optimizeButton').disabled=false;return;}if(['failed','cancelled','interrupted'].includes(run.status)){document.getElementById('cancelOptimization').hidden=true;document.getElementById('optimizeButton').disabled=false;return;}setTimeout(pollOptimization,1000);}
+async function cancelOptimization(){if(!activeRun)return;await fetch('/api/optimization/'+activeRun+'/cancel',{method:'POST'});document.getElementById('optimizeState').textContent='Cancellation requested';}
+</script>
+{% endblock %}
